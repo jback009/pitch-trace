@@ -53,10 +53,11 @@ song list. Songs are kept in the `songs` folder.
 | Match ± slider | How close counts as on pitch (10–150; 50 for a trained singer, 100–150 for a beginner) |
 | Harmony ± slider | How close counts as in harmony (10–100) |
 | Record / Stop rec | Records you while the song plays and saves one file: the instrumental (original singer removed) plus your voice |
-| Voice slider (next to Record) | How loud your voice is in the saved take, -12 to +12 dB around the automatic level (applied when you stop, so you can change it mid-take) |
+| Voice slider (next to Record) | How loud your voice is in the saved take, -12 to +30 dB around the automatic level (+6 dB is about twice as loud; +20 dB puts your voice far above the music) (applied when you stop, so you can change it mid-take) |
 | Recordings | Opens the folder with your takes |
 | Keys 1 / 2 / 3 | Mouth shape view: overlay, side by side, difference |
 | Key s | Show or hide the overtone spikes |
+| Mute singer checkbox, key m | Plays the instrumental (the song minus the separated vocal) so you sing alone. You're still compared to the original vocal |
 | Octave = match checkbox, key o | On: singing an octave up or down counts as on pitch (green). Off: it counts as harmony (blue) |
 | Keys [ and ] | Match tolerance down or up by 5 cents |
 | Space, Left, Right | Play/pause, skip back or forward 5 s |

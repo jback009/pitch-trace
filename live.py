@@ -52,6 +52,7 @@ SHAPE_AVG = 5  # columns averaged for the bottom panel (~80 ms)
 GAP_LO, GAP_HI = 150.0, 5000.0
 SPEC_LO, SPEC_HI = -25.0, 20.0  # dB relative to the envelope average, mapped to dark..bright
 HERE = songs.HERE  # next to Pitch Trace.exe when packaged
+APP_ID = "PitchTrace.Live"  # taskbar identity, shared with the shortcut from make_shortcut.py
 DB = 20 / np.log(10)
 
 FREQS = np.fft.rfftfreq(NFFT, 1 / SR)
@@ -257,7 +258,9 @@ class Player:
 
     def __init__(self, engine=None, demo=False):
         self.audio = np.zeros((0, 2), np.float32)
-        self.vocal = None
+        self.vocal = None  # mono vocal fed to the engine in demo mode
+        self.sung = None  # stereo separated vocal, subtracted from the song when the singer is muted
+        self.mute_singer = False
         self.pos = 0
         self.playing = False
         self.engine, self.demo = engine, demo
@@ -269,11 +272,19 @@ class Player:
         audio, sr = sf.read(song_wav, dtype="float32", always_2d=True)
         if sr != SR:
             raise ValueError(f"expected {SR} Hz, got {sr}")
-        vocal = None
-        if self.demo and vocal_wav and os.path.exists(vocal_wav):
-            vocal = sf.read(vocal_wav, dtype="float32", always_2d=True)[0].mean(1)
         self.playing = False
-        self.audio, self.vocal, self.pos = audio, vocal, 0
+        self.audio, self.vocal, self.sung, self.pos = audio, None, None, 0
+        self.load_vocal(vocal_wav)
+
+    def load_vocal(self, vocal_wav):
+        """Load the separated vocal (if it exists yet) for muting the singer, and for demo mode."""
+        if not (vocal_wav and os.path.exists(vocal_wav)):
+            return
+        sung = sf.read(vocal_wav, dtype="float32", always_2d=True)[0][: len(self.audio), :2]
+        if sung.shape[1] == 1:
+            sung = np.repeat(sung, 2, axis=1)
+        self.vocal = sung.mean(1) if self.demo else None
+        self.sung = sung
 
     def _cb(self, out, frames, _time, _status):
         out.fill(0)
@@ -286,6 +297,10 @@ class Player:
         else:
             chunk = self.audio[pos : pos + frames]
             out[: len(chunk)] = chunk
+            sung = self.sung
+            if self.mute_singer and sung is not None:  # instrumental = the song minus the separated vocal
+                s = sung[pos : pos + len(chunk)]
+                out[: len(s)] -= s
         self.pos = pos + frames
         if self.pos >= len(self.audio):
             self.pos, self.playing = len(self.audio), False
@@ -477,6 +492,7 @@ class View:
             self.buttons.append(b)
         root.bind("s", lambda _e: self._toggle_spikes())
         root.bind("o", lambda _e: self._toggle_fold())
+        root.bind("m", lambda _e: self._toggle_mute())
         root.bind("[", lambda _e: self._step_tol(-1))
         root.bind("]", lambda _e: self._step_tol(1))
         root.bind("<space>", lambda _e: self._pause())
@@ -532,12 +548,16 @@ class View:
         self.play_btn = tk.Button(row2, text="Play", width=6, command=self._pause, **btn)
         self.play_btn.pack(side="left", padx=4)
         tk.Button(row2, text="5s >>", command=lambda: self.player.skip(5), **btn).pack(side="left")
+        self.mute_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(row2, text="Mute singer", variable=self.mute_var, command=self._mute_changed,
+                       bg=bg, fg=fg, selectcolor="#2c2f38", activebackground=bg, activeforeground=fg,
+                       font=("Segoe UI", 10), takefocus=0, cursor="hand2").pack(side="left", padx=(10, 0))
         tk.Button(row2, text="Recordings", command=self._open_recordings, **btn).pack(side="right")
         self.rec_btn = tk.Button(row2, text="Record", width=11, command=self._toggle_record, **btn)
         self.rec_btn.pack(side="right", padx=(8, 4))
         tk.Label(row2, text="dB", bg=bg, fg=dim, font=("Segoe UI", 10)).pack(side="right")
         self.voice_slider = tk.Scale(
-            row2, from_=-12, to=12, resolution=1, orient="horizontal", length=90, showvalue=1,
+            row2, from_=-12, to=30, resolution=1, orient="horizontal", length=140, showvalue=1,
             command=self._set_voice_db, bg=bg, fg=fg, troughcolor="#2c2f38", activebackground="#f2a154",
             highlightthickness=0, bd=0, sliderlength=14, takefocus=0, font=("Consolas", 9))
         self.voice_slider.set(0)
@@ -552,6 +572,15 @@ class View:
         self.seek.pack(side="left", fill="x", expand=True)
         self.seek.bind("<ButtonPress-1>", lambda _e: setattr(self, "dragging", True))
         self.seek.bind("<ButtonRelease-1>", self._seek_release)
+
+    def _toggle_mute(self):
+        self.mute_var.set(not self.mute_var.get())
+        self._mute_changed()
+
+    def _mute_changed(self):
+        self.player.mute_singer = self.mute_var.get()
+        if self.player.mute_singer and self.player.sung is None and self.song:
+            self.status.configure(text="The singer can be muted once the vocal has been separated")
 
     def _seek_release(self, _e):
         self.player.seek(self.seek.get())
@@ -641,8 +670,8 @@ class View:
                 self.prange = self.ref.pitch_range()
                 self._draw_pitch_grid()
                 self.scores.clear()
-                if self.player.demo and self.player.vocal is None:
-                    self.player.load(songs.song_path(self.song), songs.vocals_prefix(self.song) + ".wav")
+                if self.player.sung is None:  # vocal just separated: enable muting (and demo playback)
+                    self.player.load_vocal(songs.vocals_prefix(self.song) + ".wav")
                 self.status.configure(text="")
 
     def _update_controls(self):
@@ -1033,8 +1062,17 @@ def main():
         names = songs.list_songs()
         bench(songs.vocals_prefix(args.song if args.song in names else names[0]), args.bench, args.start)
         return
+    if sys.stderr is None:  # started with pythonw (the pinned shortcut): keep messages and errors in a log
+        sys.stdout = sys.stderr = open(os.path.join(HERE, "live.log"), "w", buffering=1, encoding="utf-8")
+    if os.name == "nt":  # group the window with the pinned shortcut (see make_shortcut.py)
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     engine = Engine()
     root = tk.Tk()
+    icon = os.path.join(HERE, "pitch-trace.ico")
+    if os.path.exists(icon):
+        root.iconbitmap(default=icon)
     player = Player(engine, demo=args.demo)
     recorder = None if args.demo else Recorder(player)
     view = View(root, engine, player, args.song, args.shots, recorder)

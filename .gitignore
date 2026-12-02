@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 .venv/
+*.log
 
 # Audio and generated data (copyrighted songs, personal recordings)
 songs/
