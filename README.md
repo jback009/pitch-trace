@@ -1,7 +1,17 @@
 # Pitch Trace
 
 Sing along to a song and see, live, how your voice compares to the original singer's.
-For what happens under the hood, see HOW_IT_WORKS.md.
+For what happens under the hood, see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+
+## Technical highlights
+
+- **Vocal separation:** [Demucs](https://github.com/facebookresearch/demucs) (`htdemucs`) isolates the singer from any song, so you're compared against the original vocal.
+- **Pitch tracking:** I implemented YIN (de Cheveigné & Kawahara, 2002) from the paper in vectorized NumPy. The same code runs on your mic and on the reference vocal, so any quirks of the method cancel out in the comparison.
+- **Pitch scoring:** each moment is labeled a match, a harmony (3rd, 4th, 5th, or 6th in any octave), or a miss, measured in cents.
+- **Vowel shape:** the spectral envelope (formants) is extracted with the true-envelope method (iterative cepstral smoothing), so you can see whether you *sound* like the singer, independent of the note.
+- **Real time:** 60 analysis frames per second from mic to screen, with output and input latency compensation so the comparison and recorded takes stay aligned with playback.
+
+**Stack:** Python, NumPy, sounddevice, Tkinter, Demucs (PyTorch).
 
 ## Setup (once)
 
