@@ -1,0 +1,60 @@
+# Pitch Trace
+
+Sing along to a song and see, live, how your voice compares to the original singer's.
+For what happens under the hood, see HOW_IT_WORKS.md.
+
+## Setup (once)
+
+1. Install Python 3.14 from https://www.python.org/downloads/ and tick **Add python.exe to PATH**.
+2. Double-click **Setup.bat**. It downloads about 1 GB of packages and can take a few minutes.
+3. Double-click **Live.bat** to start.
+4. **Wear headphones.** Otherwise the mic hears the song and the comparison is meaningless.
+
+The first song you add also downloads the vocal-separation model (about 80 MB).
+
+## Adding songs
+
+Click **Add song...** and pick an audio file (mp3, wav, flac, ogg, m4a). The app pulls the vocal
+out of the song automatically (about 1 minute per 4 minutes of song), then it appears in the
+song list. Songs are kept in the `songs` folder.
+
+## What you see
+
+- **Spectrograms (top):** the last 4 seconds of your voice (left) and the singer's (right).
+  Bright stripes are overtones; the bright areas they pass through come from your mouth and
+  throat shape.
+- **Pitch (middle):** the singer's pitch in white and yours on top of it.
+  - Green = on the singer's note (within the **Match ±** slider).
+  - Blue = in harmony with it: a 3rd, 4th, 5th or 6th away, in any octave (within the
+    **Harmony ±** slider).
+  - Orange = off.
+  - Readouts: % of the last 10 s you matched, and your typical miss in cents
+    (100 cents = one semitone).
+- **Mouth shape (bottom):** the "humps" of your voice against the singer's at this moment.
+  They depend on vowel and throat shape, not on the note, so they show whether you *sound*
+  like the singer. "Shape gap" is the average difference in dB; lower is closer.
+- **Tuner (right):** your current note, its frequency, and how sharp or flat you are.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| Play / Pause, `|<`, `<< 5s`, `5s >>`, slider | Play, restart, skip, jump anywhere |
+| Match ± slider | How close counts as on pitch (10–150; 50 for a trained singer, 100–150 for a beginner) |
+| Harmony ± slider | How close counts as in harmony (10–100) |
+| Record / Stop rec | Records you while the song plays and saves one file: the instrumental (original singer removed) plus your voice |
+| Voice slider (next to Record) | How loud your voice is in the saved take, -12 to +12 dB around the automatic level (applied when you stop, so you can change it mid-take) |
+| Recordings | Opens the folder with your takes |
+| Keys 1 / 2 / 3 | Mouth shape view: overlay, side by side, difference |
+| Key s | Show or hide the overtone spikes |
+| Octave = match checkbox, key o | On: singing an octave up or down counts as on pitch (green). Off: it counts as harmony (blue) |
+| Keys [ and ] | Match tolerance down or up by 5 cents |
+| Space, Left, Right | Play/pause, skip back or forward 5 s |
+
+## Notes
+
+- The mic is picked by name ("USB Audio Device"); if there isn't one, Windows' default mic is
+  used. To choose another: `Live.bat --mic "part of the mic's name"`.
+- Songs with two singers: the separated vocal contains both, so the pitch line follows
+  whichever is louder.
+- Songs are not included when this is shared. Use your own copies.
