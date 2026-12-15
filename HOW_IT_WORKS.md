@@ -9,6 +9,13 @@ This explains what happens under the hood. For how to use the app, see README.md
 2. **Separating the vocal** (`separate.py`): Demucs (the `htdemucs` model, run on the CPU) splits
    the song into vocals, drums, bass and other. Only the vocal is kept, as `vocals.wav`. This is
    the one part that uses someone else's machine-learning model.
+   - **Lead only (optional, per song):** for songs with heavy backing vocals, ticking "Lead only"
+     runs a karaoke model (Mel-Band RoFormer, via `audio-separator`, in its own environment
+     `.venv-lead`) on `vocals.wav` once and saves just the lead singer as `lead.wav`. That song is
+     then compared against `lead.wav`, and muting or recording removes only the lead, so the backing
+     vocals stay in the instrumental. `vocals.wav` is never changed; untick to go back. Takes about
+     4-5 min per minute of song on this CPU. Songs where every voice is equal (a group singing
+     together, no clear soloist) can come out nearly empty; leave Lead only off for those.
 3. **Analyzing the vocal** (`live.py`, `Reference`): the vocal is cut into short overlapping
    slices and each slice is measured (below). The results are cached in `vocals_shape.npz`, so
    this happens only once per song.
@@ -141,9 +148,10 @@ the mix. Your own reaction time is not corrected for.
 | `live.py` | The app: measurement, comparison, display, controls, recording |
 | `songs.py` | The song library: import, vocal separation, folder layout |
 | `separate.py` | Runs Demucs on one song |
+| `separate_lead.py`, `SetupLead.bat`, `requirements-lead.txt` | The optional lead/backing split and its one-time setup |
 | `share.py` | Builds the zip to send to someone (no songs, recordings or Python environment) |
 | `Setup.bat`, `requirements.txt` | One-time install of Python packages |
 | `Live.bat` | Starts the app |
-| `songs/<Name>/` | `song.wav`, `vocals.wav`, `vocals_shape.npz` (cached analysis), `separate.log` |
+| `songs/<Name>/` | `song.wav`, `vocals.wav`, `vocals_shape.npz` (cached analysis), `separate.log`; with Lead only also `lead.wav`, `lead_shape.npz`, `use_lead` |
 | `recordings/` | Your takes |
 | `live_ladder.py`, `analyze.py` | Older versions of the display and analysis, kept for reference; not used by the app |

@@ -3,6 +3,9 @@
 songs/<Name>/song.wav            the full song, 44.1 kHz (what plays in your headphones)
 songs/<Name>/vocals.wav          the vocal pulled out by Demucs (what you are compared against)
 songs/<Name>/vocals_shape.npz    cached analysis of the vocal (rebuilt automatically if deleted)
+songs/<Name>/lead.wav            optional: only the lead singer, split from vocals.wav by a karaoke model
+songs/<Name>/use_lead            present = "Lead only" is on for this song: compare against lead.wav, and
+                                 keep the backing vocals in the instrumental
 
 Add songs with the "Add song" button in the app, or from a terminal:  songs.py add "C:\\path\\to\\song.mp3"
 """
@@ -22,6 +25,9 @@ SR = 44100
 PYTHON = os.path.join(HERE, ".venv", "Scripts", "python.exe")
 # The packaged exe separates by running itself with --separate (see live.py main).
 SEPARATE_CMD = [sys.executable, "--separate"] if FROZEN else [PYTHON, os.path.join(HERE, "separate.py")]
+# The lead/backing split runs in its own environment (SetupLead.bat makes it).
+LEAD_PYTHON = os.path.join(HERE, ".venv-lead", "Scripts", "python.exe")
+LEAD_CMD = [LEAD_PYTHON, os.path.join(HERE, "separate_lead.py")]
 
 
 def folder(name):
@@ -34,6 +40,35 @@ def song_path(name):
 
 def vocals_prefix(name):
     return os.path.join(folder(name), "vocals")
+
+
+def lead_prefix(name):
+    return os.path.join(folder(name), "lead")
+
+
+def lead_available():
+    return not FROZEN and os.path.exists(LEAD_PYTHON)
+
+
+def has_lead(name):
+    return os.path.exists(lead_prefix(name) + ".wav")
+
+
+def uses_lead(name):
+    return os.path.exists(os.path.join(folder(name), "use_lead"))
+
+
+def set_use_lead(name, on):
+    flag = os.path.join(folder(name), "use_lead")
+    if on:
+        open(flag, "w").close()
+    elif os.path.exists(flag):
+        os.remove(flag)
+
+
+def reference_prefix(name):
+    """The vocal you are compared against and that is removed when muting or recording."""
+    return lead_prefix(name) if uses_lead(name) and has_lead(name) else vocals_prefix(name)
 
 
 def is_ready(name):
@@ -82,6 +117,45 @@ def separate(name, log=None):
     if p.returncode != 0 or not os.path.exists(tmp):
         raise RuntimeError(f"separation failed, see {os.path.join(folder(name), 'separate.log')}")
     os.replace(tmp, out)
+
+
+def separate_lead(name):
+    """Split vocals.wav into lead and backing; keep the lead as lead.wav (a few minutes). Raises on failure."""
+    if not lead_available():
+        raise RuntimeError("Lead only is not installed: run SetupLead.bat once")
+    out = lead_prefix(name) + ".wav"
+    tmp = out + ".part.wav"
+    log = os.path.join(folder(name), "separate_lead.log")
+    global _lead_proc, _lead_cancelled
+    _lead_cancelled = False
+    with open(log, "w", encoding="utf-8") as fh:
+        _lead_proc = subprocess.Popen(LEAD_CMD + [vocals_prefix(name) + ".wav", tmp], stdout=fh,
+                                      stderr=subprocess.STDOUT,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        code = _lead_proc.wait()
+        _lead_proc = None
+    if _lead_cancelled:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise RuntimeError("Lead only cancelled")
+    if code != 0 or not os.path.exists(tmp):
+        raise RuntimeError(f"lead split failed, see {log}")
+    os.replace(tmp, out)
+
+
+_lead_proc = None
+_lead_cancelled = False
+
+
+def cancel_lead():
+    """Stop a lead split that is running. Returns True if one was running."""
+    global _lead_cancelled
+    p = _lead_proc
+    if p is None or p.poll() is not None:
+        return False
+    _lead_cancelled = True
+    p.kill()
+    return True
 
 
 def remove(name):

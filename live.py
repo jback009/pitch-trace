@@ -261,6 +261,7 @@ class Player:
         self.vocal = None  # mono vocal fed to the engine in demo mode
         self.sung = None  # stereo separated vocal, subtracted from the song when the singer is muted
         self.mute_singer = False
+        self.sung_path = None
         self.pos = 0
         self.playing = False
         self.engine, self.demo = engine, demo
@@ -273,7 +274,7 @@ class Player:
         if sr != SR:
             raise ValueError(f"expected {SR} Hz, got {sr}")
         self.playing = False
-        self.audio, self.vocal, self.sung, self.pos = audio, None, None, 0
+        self.audio, self.vocal, self.sung, self.sung_path, self.pos = audio, None, None, None, 0
         self.load_vocal(vocal_wav)
 
     def load_vocal(self, vocal_wav):
@@ -284,7 +285,7 @@ class Player:
         if sung.shape[1] == 1:
             sung = np.repeat(sung, 2, axis=1)
         self.vocal = sung.mean(1) if self.demo else None
-        self.sung = sung
+        self.sung, self.sung_path = sung, vocal_wav
 
     def _cb(self, out, frames, _time, _status):
         out.fill(0)
@@ -401,7 +402,7 @@ class Recorder:
                 voice[a - start : z - start] = b[a - p : z - p]
         song_part = audio[start:end]
         try:  # instrumental = the song minus the singer's separated vocal
-            sung, _ = sf.read(songs.vocals_prefix(song) + ".wav", dtype="float32", always_2d=True,
+            sung, _ = sf.read(songs.reference_prefix(song) + ".wav", dtype="float32", always_2d=True,
                               start=start, stop=end)
             song_part = song_part[: len(sung)] - sung[:, :2]
             voice = voice[: len(sung)]
@@ -520,6 +521,10 @@ class View:
         self.picker.bind("<<ComboboxSelected>>", lambda _e: self._pick())
         self.add_btn = tk.Button(row1, text="Add song...", command=self._add_song, **btn)
         self.add_btn.pack(side="left")
+        self.lead_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(row1, text="Lead only", variable=self.lead_var, command=self._lead_changed,
+                       bg=bg, fg=fg, selectcolor="#2c2f38", activebackground=bg, activeforeground=fg,
+                       font=("Segoe UI", 10), takefocus=0, cursor="hand2").pack(side="left", padx=(10, 0))
         def slider(label, lo, hi, start, command):
             tk.Label(row1, text="c", bg=bg, fg=dim, font=("Segoe UI", 10)).pack(side="right")
             s = tk.Scale(row1, from_=lo, to=hi, resolution=5, orient="horizontal", length=130, showvalue=1,
@@ -582,6 +587,29 @@ class View:
         if self.player.mute_singer and self.player.sung is None and self.song:
             self.status.configure(text="The singer can be muted once the vocal has been separated")
 
+    def _lead_changed(self):
+        """Compare against the lead singer only (backing vocals stay in the instrumental), or the full vocal."""
+        on = self.lead_var.get()
+        if self.busy and not on and self.song and songs.uses_lead(self.song):  # unticked during the split: stop it
+            songs.set_use_lead(self.song, False)
+            if songs.cancel_lead():
+                self.status.configure(text="Cancelling Lead only...")
+            else:  # the split already finished and the lead is being analyzed: let that finish
+                songs.set_use_lead(self.song, True)
+                self.lead_var.set(True)
+                self.status.configure(text="Almost done: untick again in a moment")
+            return
+        if not self.song or self.busy:
+            self.lead_var.set(not on)
+            self.status.configure(text="Wait for the current song to finish preparing" if self.busy else "")
+            return
+        if on and not songs.lead_available():
+            self.lead_var.set(False)
+            self.status.configure(text="Lead only is not installed: run SetupLead.bat once")
+            return
+        songs.set_use_lead(self.song, on)
+        self._load(self.song)
+
     def _seek_release(self, _e):
         self.player.seek(self.seek.get())
         self.dragging = False
@@ -610,10 +638,11 @@ class View:
         self._stop_recording()  # save a take before switching songs
         self.player.playing = False
         self.song, self.ref = name, None
+        self.lead_var.set(songs.uses_lead(name))
         self.engine.clear()
         self.scores.clear()
         try:
-            self.player.load(songs.song_path(name), songs.vocals_prefix(name) + ".wav")
+            self.player.load(songs.song_path(name), songs.reference_prefix(name) + ".wav")
         except Exception as exc:  # unreadable file: say so instead of crashing
             self.status.configure(text=f"Could not load {name}: {exc}")
             return
@@ -643,10 +672,19 @@ class View:
                 if not songs.is_ready(n):
                     self.jobs.put(("status", f"Separating the vocal from {n} (about 1 min per 4 min of song)..."))
                     songs.separate(n)
-                prefix = songs.vocals_prefix(n)
+                note = ""
+                if songs.uses_lead(n) and not songs.has_lead(n):
+                    self.jobs.put(("status", f"Splitting the lead singer of {n} from the backing vocals "
+                                             "(a few minutes; the first time also downloads the model)..."))
+                    try:
+                        songs.separate_lead(n)
+                    except Exception as exc:  # keep the song usable with the full vocal
+                        songs.set_use_lead(n, False)
+                        note = str(exc) if "cancelled" in str(exc) else f"{exc}. Using the full vocal."
+                prefix = songs.reference_prefix(n)
                 if not os.path.exists(prefix + "_shape.npz"):
                     self.jobs.put(("status", f"Analyzing the vocal of {n}..."))
-                self.jobs.put(("done", n, Reference(prefix), bool(new_path)))
+                self.jobs.put(("done", n, Reference(prefix), bool(new_path), note))
             except Exception as exc:
                 self.jobs.put(("error", str(exc)))
 
@@ -670,9 +708,11 @@ class View:
                 self.prange = self.ref.pitch_range()
                 self._draw_pitch_grid()
                 self.scores.clear()
-                if self.player.sung is None:  # vocal just separated: enable muting (and demo playback)
-                    self.player.load_vocal(songs.vocals_prefix(self.song) + ".wav")
-                self.status.configure(text="")
+                want = songs.reference_prefix(self.song) + ".wav"
+                if self.player.sung_path != want:  # vocal just separated or split: use it for muting (and demo)
+                    self.player.load_vocal(want)
+                self.lead_var.set(songs.uses_lead(self.song))
+                self.status.configure(text=msg[4])
 
     def _update_controls(self):
         p = self.player

@@ -1,0 +1,30 @@
+# Packages for the "Lead only" split (separate_lead.py), installed by SetupLead.bat into .venv-lead.
+# audio-separator itself is installed with --no-deps, because one of its listed dependencies
+# (diffq-fixed) does not build on Python 3.14 and is not needed by the karaoke model used here,
+# and its pinned beartype (<0.19) cannot load the model on Python 3.14.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+audioop-lts==0.3.0
+audioread==3.1.0
+beartype==0.23.1
+einops==0.8.2
+imageio-ffmpeg==0.8.2
+julius==0.2.8
+librosa==1.1.0
+ml_collections==1.1.0
+numpy==2.5.5
+onnx-weekly==1.25.0.dev20261214
+onnx2torch-py313==1.6.0
+onnxruntime==1.32.0
+pydub==0.25.1
+pyyaml
+requests
+resampy==0.4.3
+rotary-embedding-torch==0.6.5
+samplerate==0.1.0
+scipy==1.18.1
+six
+soundfile==0.14.0
+standard-aifc==3.13.0
+standard-sunau==3.13.0
+tqdm

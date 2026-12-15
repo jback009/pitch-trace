@@ -18,3 +18,5 @@ build/
 dist/
 *.spec
 *.zip
+.venv-lead/
+models/
